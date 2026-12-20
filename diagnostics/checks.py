@@ -165,9 +165,10 @@ def describe(df, destination):
     summary = main.groupby("id_w")[columns + ["age", "d1", "dsr"]].describe().T
     summary.rename_axis(["variable", "statistic"]).to_csv(destination / "summary.csv")
     # Отбор в модели собственников и распределение стоимости жилья в шести регионах.
-    owners = df[df.m3 & df.owner.eq(1)]
+    owners = main[main.owner.eq(1)]
     report = owners.groupby(["id_w", owners.home.gt(0).rename("quoted")])
     report.agg(n=("id_h", "size"), income=("income", "median"), food=("food", "median"),
+               income_real=("income_real", "median"), food_real=("food_real", "median"),
                urban=("urban", "mean"), retired=("retired", "mean")).to_csv(destination / "selection.csv")
     regional = df[df.owners].copy()
     regional["value"] = regional.home * regional.factor
