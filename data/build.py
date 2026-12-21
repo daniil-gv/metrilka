@@ -7,6 +7,9 @@ import pandas as pd
 DATA = Path(__file__).resolve().parent
 KEY = ["id_w", "id_h"]
 MONTH = {"Март": 3, "Апрель": 4, "Май": 5, "Июнь": 6, "Июль": 7}
+# О7, О8 и только потребительские строки О13 за 30 дней. Долги,
+# алименты, валюта и ценные бумаги (О13.9–14) в бюджет не входят.
+BUDGET_BLOCKS = {"fuel": ("o7", 3), "services": ("o8", 12), "other_goods": ("o13", 8)}
 
 
 def read_survey(name, columns):
@@ -21,6 +24,24 @@ def conditional_amount(frame, answer, amount):
     """Ноль допустим при явном «Нет». Пропуск суммы при «Да» сохраняется."""
     value = pd.to_numeric(frame[amount], errors="coerce")
     return value.where(frame[answer].eq("Да")).mask(frame[answer].eq("Нет"), 0)
+
+
+def budget_items():
+    return {name: [f"{base}_{i}" for i in range(1, count + 1)]
+            for name, (base, count) in BUDGET_BLOCKS.items()}
+
+
+def add_budget(out, frame):
+    """Сумма наблюдаемых трат по общим для обеих анкет месячным статьям."""
+    out["large_purchases"] = frame.o6_n_s_r
+    for column, items in budget_items().items():
+        amounts = [conditional_amount(frame, key + "a", key + "c_s_r") for key in items]
+        out[column] = pd.concat(amounts, axis=1).sum(axis=1, skipna=False)
+    columns = ["food", "eating_out", "large_purchases", "housing_bill", *BUDGET_BLOCKS]
+    if out[columns].lt(0).any().any():
+        raise ValueError("Отрицательная сумма по статье расходов")
+    out["budget"] = out[columns].sum(axis=1, skipna=False)
+    out["budget_sample"] = out.m3 & out.budget.gt(0)
 
 
 def valued_items(frame, counts, prices):
@@ -82,7 +103,9 @@ def build():
     core = """bid_h psu district h_h1 h_h4b hhwgt d1 тип_дх sett_typ o35
               h31_r h31_n_s_r o3_r o3_n_s_r o4 o5_n_s_r o9 o10 o11 o1310a o1310c_s_r
               a1 a6 a21 a28a_s_r a46 a46a_s_r h33 h34_n_s_r o33 o34 b4_1 b4_2""".split()
-    raw = read_survey("households.csv", KEY + core + delays + counts + estimates)
+    budget = ["o6_n_s_r"] + [item + suffix for group in budget_items().values()
+                             for item in group for suffix in ("a", "c_s_r")]
+    raw = read_survey("households.csv", KEY + core + delays + counts + estimates + budget)
     f = raw.merge(read_people(), on=KEY, how="outer", validate="1:1")
     if len(f) != 2427 or not f.psu.eq(f.psu_ind).all() or f.adults.sum() != 4702:
         raise ValueError("Нарушена связь двух анкет")
@@ -152,4 +175,5 @@ def build():
     out["housing"] = out.housing_bill.notna() & out.owner.notna()
     out["common"] = out.m3 & out.housing & out.wealth.gt(0)
     out["owners"] = out.m3 & out.housing & out.home.gt(0)
+    add_budget(out, f)
     return out.sort_values(KEY).reset_index(drop=True)

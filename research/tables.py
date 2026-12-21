@@ -117,6 +117,41 @@ def slide_example(coef):
     (OUT / "slide_example.tex").write_text(content, encoding="utf-8")
 
 
+def budget_tables():
+    stats = pd.read_csv(ROOT / "diagnostics/results/budget_families.csv")
+    tests = pd.read_csv(ROOT / "diagnostics/results/budget_engel.csv")
+    rows = []
+    for r in tests.itertuples():
+        interval = "[" + decimal(r.lo_pp, 2) + r"\,;\," + decimal(r.hi_pp, 2) + "]"
+        rows.append([r.year, r.area, r.n, decimal(r.estimate_pp, 2), interval, probability(r.holm4)])
+    table("budget_engel", ["Год", "Округ", "$n$", "Разница, п.п.", r"95\% ДИ", "$p$ Холма"], rows)
+    rows = []
+    for name, group in stats.groupby("group", sort=False):
+        waves = group.set_index("id_w").loc[list(YEARS)]
+        rows.append([name, *waves.n, *waves.budget_pc_real.round().astype(int),
+                     *[decimal(v, 1) for v in waves.food_share_pct]])
+    table("budget_families", ["Тип семьи", "$n$ 15", "$n$ 18", "Руб. 15", "Руб. 18",
+                              r"Доля 15", r"Доля 18"], rows)
+
+
+def assumption_table(diagnostic):
+    """Сравнение на одних строках и проверка M3 после расширения выборки."""
+    vifs = pd.read_csv(ROOT / "diagnostics/results/vif.csv").groupby(["year", "model"]).vif.max()
+    stats = diagnostic.set_index(["year", "model"])
+    rows = []
+    for year in YEARS:
+        if rows:
+            rows.append(None)
+        for model in [*MODELS, "M3_main"]:
+            r = stats.loc[year, model]
+            name = "M3 осн." if model == "M3_main" else model
+            rows.append([year, name, int(r.n), f"{int(r['rank'])}/{int(r.k)}",
+                         decimal(vifs.loc[year, model], 2), decimal(r.bp_p, 4), decimal(r.reset_p),
+                         int(r.high_cook)])
+    table("assumptions", ["Год", "Модель", "$n$", "Ранг", "VIF макс.", "БП, $p$",
+                          "RESET, $p$", "Кук"], rows)
+
+
 def tables():
     OUT.mkdir(exist_ok=True, parents=True)
     coef = pd.read_csv(ROOT / "models/results/coefficients.csv")
@@ -128,6 +163,8 @@ def tables():
     stats = pd.read_csv(ROOT / "diagnostics/results/families.csv")
     slide_regressions(coef)
     slide_example(coef)
+    budget_tables()
+    assumption_table(diagnostic)
     for year in YEARS:
         estimates(coef, diagnostic, year)
     fit_rows, family_rows, slide_rows = [], [], []

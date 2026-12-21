@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from data.build import build
-from diagnostics.checks import adjusted_tests, describe, diagnose, sensitivity
+from diagnostics.checks import adjusted_tests, check_food_budget, describe, diagnose, sensitivity
 from diagnostics.figures import figures
 from models.estimate import estimate, variables
 from research.tables import tables
@@ -23,6 +23,7 @@ def main():
     describe(df, CHECKS)
     diagnose(df, fitted, CHECKS)
     sensitivity(data, df, fitted, CHECKS)
+    check_food_budget(df, CHECKS)
     adjusted_tests(MODELS, CHECKS)
     figures(df, fitted)
     tables()

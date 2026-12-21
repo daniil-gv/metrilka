@@ -18,6 +18,7 @@ DISTRICTS = {
 
 def extract(archive, output, identifier, households=None):
     counts = Counter()
+    waves = Counter()
     keys = set()
     with TemporaryDirectory() as folder:
         subprocess.run(["unar", "-q", "-o", folder, DATA / "raw" / archive], check=True)
@@ -31,6 +32,7 @@ def extract(archive, output, identifier, households=None):
             writer = csv.writer(dest, lineterminator="\n")
             writer.writerow(["district", *header])
             for row in reader:
+                waves[row[year]] += 1
                 if row[year] not in {"2015", "2018"} or row[region] not in DISTRICTS:
                     continue
                 key = row[year], row[unit]
@@ -43,14 +45,23 @@ def extract(archive, output, identifier, households=None):
                 counts[row[year], district] += 1
                 writer.writerow([district, *row])
     print(output.stem, len(keys), sorted(counts.items()))
-    return keys
+    return keys, waves
 
 
 if __name__ == "__main__":
     with TemporaryDirectory(dir=DATA) as folder:
         households = Path(folder) / "households.csv"
         individuals = Path(folder) / "individuals.csv"
-        household_keys = extract("t_ankea.rar", households, "id_h")
-        extract("t_anketa_1.rar", individuals, "idind", household_keys)
-        for output in (households, individuals):
+        household_keys, hh_counts = extract("t_ankea.rar", households, "id_h")
+        _, person_counts = extract("t_anketa_1.rar", individuals, "idind", household_keys)
+        years = ["2013", "2015", "2018", "2020", "2022", "2024"]
+        if set(hh_counts) != set(years) or set(person_counts) != set(years):
+            raise ValueError("Ожидались данные шести волн ЦБ в каждом архиве")
+        inventory = Path(folder) / "waves.csv"
+        with inventory.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream, lineterminator="\n")
+            writer.writerow(["wave", "id_w", "households", "individuals"])
+            for wave, year in enumerate(years, 1):
+                writer.writerow([wave, year, hh_counts[year], person_counts[year]])
+        for output in (households, individuals, inventory):
             output.replace(DATA / output.name)

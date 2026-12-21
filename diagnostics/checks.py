@@ -153,6 +153,31 @@ def sensitivity(raw, df, fitted, destination):
     pd.DataFrame(curvature).to_csv(destination / "curvature.csv", index=False)
 
 
+def check_food_budget(df, destination):
+    """Дополнение к H1. Доля питания в расходах, отдельно от доли продуктов в доходе."""
+    family = df.loc[df.budget_sample].copy()
+    family["food_share"] = 100 * (family.food + family.eating_out) / family.budget
+    family["budget_pc"] = family.budget * family.factor / family.d1
+    if not family.food_share.between(0, 100).all():
+        raise ValueError("Неверная доля питания в расходах")
+    family.groupby(["id_w", "group"]).agg(
+        n=("id_h", "size"), budget_pc_real=("budget_pc", "median"),
+        food_share_pct=("food_share", "median")
+    ).to_csv(destination / "budget_families.csv")
+    results = []
+    for year in YEARS:
+        model = fit(family[family.id_w == year], M3, outcome="food_share")
+        for area, term in [("СЗФО", "x"), ("ЮФО", "x + south:x")]:
+            effect = contrast(model, term)
+            # Доля в процентах, доход в логарифмах. Для разницы в 10% нужен ln(1,1).
+            changes = {k + "_pp": effect[k] * np.log1p(.1) for k in ("estimate", "se", "lo", "hi")}
+            results.append(dict(year=year, area=area, **effect, **changes))
+    tests = pd.DataFrame(results)
+    # Дополнительное семейство из четырёх сравнений. Исходные H1–H10 неизменны.
+    tests["holm4"] = multipletests(tests.p, method="holm")[1]
+    tests.to_csv(destination / "budget_engel.csv", index=False)
+
+
 def describe(df, destination):
     fields = ["base", "m3", "common", "owners", "extended"]
     table = df.groupby(["id_w", "district"])[fields].sum()

@@ -9,6 +9,21 @@ ROOT = Path(__file__).resolve().parent
 KEY = ["id_w", "id_h"]
 
 
+def design_matrix(d, model="M3"):
+    """Матрица без формул statsmodels. У каждого округа свой наклон и у каждого субъекта своя константа."""
+    x = np.log(d.income * d.factor)
+    columns = [x * (1 - d.south), x * d.south, pd.get_dummies(d.psu, dtype=float)]
+    if model in ("M2", "M3", "M4"):
+        columns.extend([d.payments / d.income, d.delay, d.bills_due])
+    if model in ("M3", "M4"):
+        columns.extend([np.log(d.d1), d.children, d.mixed, d.retired, d.age, d.higher, d.urban])
+    if model == "M4":
+        w = np.log(d.wealth * d.factor)
+        columns.extend([w * (1 - d.south), w * d.south, d.owner, d.house, d.mortgage,
+                        d.housing_bill * d.factor / 10000])
+    return np.column_stack(columns)
+
+
 class ProjectTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -27,6 +42,35 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual((len(linked), linked.panel.nunique()), (1040, 1009))
         waves = d[d.owners].groupby("panel").id_w.nunique()
         self.assertEqual((len(waves), waves.eq(2).sum()), (815, 384))
+
+    def test_survey_coverage(self):
+        from prepare import DISTRICTS
+
+        inventory = pd.read_csv(ROOT / "data/waves.csv")
+        self.assertEqual(inventory.id_w.tolist(), [2013, 2015, 2018, 2020, 2022, 2024])
+        self.assertEqual((inventory.households.sum(), inventory.individuals.sum()), (36322, 73125))
+        self.assertEqual(set(self.data.psu), set(DISTRICTS))
+        self.assertTrue(self.data.psu.map(DISTRICTS).eq(self.data.district).all())
+
+    def test_food_budget_and_district_slopes(self):
+        d = self.data
+        columns = ["food", "eating_out", "large_purchases", "fuel", "services",
+                   "housing_bill", "other_goods"]
+        total = d[columns].sum(axis=1, skipna=False)
+        np.testing.assert_allclose(d.budget, total, equal_nan=True)
+        self.assertTrue(d.budget_sample.eq(d.m3 & total.gt(0)).all())
+        results = pd.read_csv(ROOT / "diagnostics/results/budget_engel.csv")
+        self.assertEqual(len(results), 4)
+        self.assertTrue((results.holm4 < .001).all())
+        for year, f in d[d.budget_sample].groupby("id_w"):
+            self.assertEqual(len(f), {2015: 860, 2018: 868}[year])
+            s = 100 * (f.food + f.eating_out) / f.budget
+            self.assertTrue(s.between(0, 100).all())
+            b = np.linalg.lstsq(design_matrix(f), s, rcond=None)[0][:2]
+            row = results[results.year == year].set_index("area").loc[["СЗФО", "ЮФО"]]
+            np.testing.assert_allclose(row.estimate_pp, b * np.log(1.1), atol=1e-10, rtol=0)
+            self.assertTrue(row.n.eq(len(f)).all())
+            self.assertTrue((row.lo_pp < row.estimate_pp).all() and (row.hi_pp < 0).all())
 
     def test_ownership_and_asset_totals(self):
         survey = pd.read_csv(ROOT / "data/households.csv", usecols=KEY + ["a6"])
@@ -57,13 +101,8 @@ class ProjectTests(unittest.TestCase):
         # Независимый расчёт без формул statsmodels. Два отдельных столбца
         # дохода сразу дают наклоны округов, шесть индикаторов заменяют константу.
         for year, d in self.data[self.data.m3].groupby("id_w"):
-            x = np.log(d.income * d.factor)
             y = np.log(d.food * d.factor).to_numpy()
-            X = np.column_stack([
-                x * (1 - d.south), x * d.south, pd.get_dummies(d.psu, dtype=float),
-                d.payments / d.income, d.delay, d.bills_due, np.log(d.d1), d.children,
-                d.mixed, d.retired, d.age, d.higher, d.urban,
-            ])
+            X = design_matrix(d)
             pinv = np.linalg.pinv(X)
             beta = pinv @ y
             leverage = (X * pinv.T).sum(axis=1)
@@ -73,6 +112,27 @@ class ProjectTests(unittest.TestCase):
             rows = rows.set_index("area").loc[["СЗФО", "ЮФО"]]
             np.testing.assert_allclose(rows.estimate, beta[:2], atol=1e-10, rtol=0)
             np.testing.assert_allclose(rows.se, se[:2], atol=1e-10, rtol=0)
+
+    def test_rank_and_breusch_pagan(self):
+        from scipy.stats import chi2
+
+        scores = pd.read_csv(ROOT / "diagnostics/results/diagnostics.csv").set_index(["year", "model"])
+        for year, wave in self.data.groupby("id_w"):
+            for name in ("M1", "M2", "M3", "M4", "M3_main"):
+                with self.subTest(year=year, model=name):
+                    d = wave[wave.m3 if name == "M3_main" else wave.common]
+                    X = design_matrix(d, name.split("_")[0])
+                    y = np.log(d.food * d.factor).to_numpy()
+                    n, k = X.shape
+                    row = scores.loc[year, name]
+                    self.assertEqual((row.n, row.k, row["rank"]), (n, k, k))
+                    self.assertEqual(np.linalg.matrix_rank(X), k)
+                    # Вариант Кёнкера. LM = n R² вспомогательной регрессии квадратов остатков.
+                    e2 = (y - X @ np.linalg.lstsq(X, y, rcond=None)[0]) ** 2
+                    resid = e2 - X @ np.linalg.lstsq(X, e2, rcond=None)[0]
+                    lm = n * (1 - resid @ resid / ((e2 - e2.mean()) ** 2).sum())
+                    self.assertAlmostEqual(row.bp, lm, places=8)
+                    self.assertAlmostEqual(row.bp_p, chi2.sf(lm, k - 1), places=9)
 
     def test_presentation_example(self):
         # Сверяем подписи на слайде с двумя прогнозами при общем доходе 50 тыс.
