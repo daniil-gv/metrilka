@@ -1,4 +1,5 @@
 """Набор таблиц LaTeX непосредственно из результатов регрессий."""
+from math import exp
 from pathlib import Path
 
 import pandas as pd
@@ -29,8 +30,8 @@ def probability(value):
     return "$<0{,}001$" if value < .001 else decimal(value)
 
 
-def table(name, headings, lines):
-    layout = "l" + "r" * (len(headings)-1)
+def table(name, headings, lines, layout=None):
+    layout = layout or "l" + "r" * (len(headings)-1)
     content = [r"\begin{tabular}{" + layout + "}", r"\toprule",
                " & ".join(headings) + r" \\", r"\midrule"]
     for row in lines:
@@ -63,6 +64,59 @@ def estimates(coef, diagnostic, year):
     table(f"regression{year}", ["Переменная", *MODELS, "M3 осн.", "Жильё"], rows)
 
 
+def slide_regressions(coef):
+    """На слайдах сравниваем четыре модели строго на одних и тех же семьях."""
+    data = coef[coef["sample"] == "common"]
+    values = data.set_index(["year", "term", "model"])
+    labels = {"Intercept": "Константа", **LABELS,
+              "x": r"Доход $x$ (СЗФО)", "south:x": r"Доход $x \times$ ЮФО",
+              "ln_size": r"Размер семьи $\ln n$", "w": r"Активы $w$",
+              "south:w": r"Активы $w \times$ ЮФО"}
+
+    def line(year, term, prefix=""):
+        label = labels.get(term, term.removeprefix("C(psu)[T.").removesuffix("]"))
+        row = [prefix + label]
+        for name in MODELS:
+            key = (str(year), term, name)
+            if key in values.index:
+                record = values.loc[key]
+                row.append(f"{decimal(record.estimate)} ({decimal(record.se)})")
+            else:
+                row.append("")
+        return row
+
+    headings = ["Переменная", *MODELS]
+    brief = []
+    for year in YEARS:
+        terms = data.loc[(data.year == str(year)) & (data.model == "M4"), "term"].tolist()
+        if brief:
+            brief.append(None)
+        for term in ("x", "south:x", "ln_size", "children"):
+            brief.append(line(year, term, f"{year}, "))
+        for part, group in enumerate([terms[:12], terms[12:]], start=1):
+            table(f"slide_{year}_{part}", headings, [line(year, term) for term in group],
+                  layout=r"l*{4}{>{\raggedleft\arraybackslash}p{.145\linewidth}}")
+    table("slide_coefficients", headings, brief)
+
+
+def slide_example(coef):
+    """Двое взрослых и двое детей против двух взрослых при равном доходе."""
+    data = coef[(coef.year == "2018") & (coef["sample"] == "main") & (coef.model == "M3")]
+    b = data.set_index("term").estimate
+    ratio = 2 ** b["ln_size"] * exp(b["children"])
+    # Отношение геометрических средних, остальные признаки фиксированы.
+    commands = {
+        "sizeCoef": decimal(b["ln_size"]),
+        "childCoef": decimal(b["children"]),
+        "familyRatio": decimal(ratio, 2),
+        "familyChange": f"{100 * (ratio - 1):+.0f}",
+        "personChange": f"{100 * (ratio / 2 - 1):+.0f}",
+    }
+    content = "".join(f"\\newcommand{{\\{name}}}{{{value.replace(',', '{,}')}}}\n"
+                      for name, value in commands.items())
+    (OUT / "slide_example.tex").write_text(content, encoding="utf-8")
+
+
 def tables():
     OUT.mkdir(exist_ok=True, parents=True)
     coef = pd.read_csv(ROOT / "models/results/coefficients.csv")
@@ -72,6 +126,8 @@ def tables():
     summary = comparison.merge(diagnostic[keys + ["rmse", "mae"]], on=keys, validate="1:1")
     tests = pd.read_csv(ROOT / "models/results/hypotheses.csv")
     stats = pd.read_csv(ROOT / "diagnostics/results/families.csv")
+    slide_regressions(coef)
+    slide_example(coef)
     for year in YEARS:
         estimates(coef, diagnostic, year)
     fit_rows, family_rows, slide_rows = [], [], []

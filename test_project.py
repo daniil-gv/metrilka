@@ -74,6 +74,23 @@ class ProjectTests(unittest.TestCase):
             np.testing.assert_allclose(rows.estimate, beta[:2], atol=1e-10, rtol=0)
             np.testing.assert_allclose(rows.se, se[:2], atol=1e-10, rtol=0)
 
+    def test_presentation_example(self):
+        # Сверяем подписи на слайде с двумя прогнозами при общем доходе 50 тыс.
+        from models.estimate import M3, fit, variables
+
+        sample = variables(self.data[self.data.m3 & self.data.id_w.eq(2018)])
+        model = fit(sample, M3)
+        pair = sample.iloc[[0, 0]].copy().reset_index(drop=True)
+        pair[["x", "mixed", "retired"]] = 0
+        pair["children"] = [0, 1]
+        pair["ln_size"] = np.log([2, 4])
+        small, large = np.exp(model.predict(pair))
+        ratio = large / small
+        source = (ROOT / "research/tables/slide_example.tex").read_text(encoding="utf-8")
+        for name, value in [("familyChange", ratio - 1), ("personChange", ratio / 2 - 1)]:
+            self.assertIn(f"\\newcommand{{\\{name}}}{{{100 * value:+.0f}}}", source)
+        self.assertAlmostEqual(ratio, 1.3408, places=4)
+
     def test_hypotheses_and_holm(self):
         table = pd.read_csv(ROOT / "diagnostics/results/multiplicity.csv")
         self.assertEqual(len(table), 26)

@@ -9,15 +9,21 @@ from statsmodels.stats.outliers_influence import variance_inflation_factor
 from models.estimate import HOUSING, MODELS, M3, M4, OWNER, YEARS, contrast, fit, variables
 
 
-def cv_errors(sample, rhs):
+def cv_predictions(sample, rhs):
     """Пять одинаковых разбиений для вложенных моделей. Родственные анкеты в одной части."""
     groups = sample.panel.unique()
     rng = np.random.default_rng(2026)
-    errors = []
+    predictions = []
     for fold in np.array_split(rng.permutation(groups), 5):
         test = sample.panel.isin(fold)
         model = smf.ols("y ~ " + rhs, data=sample[~test], missing="raise").fit()
-        errors.extend(sample.loc[test, "y"] - model.predict(sample[test]))
+        predictions.append(model.predict(sample[test]))
+    return pd.concat(predictions, verify_integrity=True)
+
+
+def cv_errors(sample, rhs):
+    predictions = cv_predictions(sample, rhs)
+    errors = (sample.loc[predictions.index, "y"] - predictions).to_numpy()
     return np.sqrt(np.mean(np.square(errors))), np.mean(np.abs(errors))
 
 

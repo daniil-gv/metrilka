@@ -7,7 +7,8 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from models.estimate import YEARS
+from diagnostics.checks import cv_predictions
+from models.estimate import M3, YEARS
 
 HERE = Path(__file__).resolve().parent
 BLUE = "#193C75"
@@ -127,6 +128,57 @@ def residuals(fitted):
     save(fig, "residuals")
 
 
+def vif_plot():
+    """Шесть наибольших VIF по максимуму за две волны основной M3."""
+    data = pd.read_csv(HERE / "results/vif.csv")
+    values = data[data.model == "M3_main"].pivot(index="term", columns="year", values="vif")
+    values = values.loc[values.max(axis=1).nlargest(6).index]
+    labels = {"ln_size": "Размер семьи", "retired": "Только пенсионеры", "x": "Доход",
+              "age10": "Средний возраст", "C(psu)[T.Республика Коми]": "Республика Коми",
+              "C(psu)[T.г. Санкт-Петербург]": "Санкт-Петербург"}
+    fig, ax = plt.subplots(figsize=(11, 3.8), layout="constrained")
+    y = np.arange(len(values))[::-1]
+    for year, color, offset in zip(YEARS, COLORS, [.19, -.19]):
+        v = values[year].to_numpy()
+        bars = ax.barh(y + offset, v, height=.32, color=color, label=year)
+        ax.bar_label(bars, labels=[number(x, 2) for x in v], fontsize=11, padding=4)
+    ax.set_yticks(y, [labels.get(k, k) for k in values.index])
+    ax.set_xlim(0, 4)
+    ax.set_xticks(range(5))
+    ax.tick_params(axis="y", pad=10)
+    ax.grid(axis="x", color=GREY)
+    ax.legend(ncol=2, loc="lower left", bbox_to_anchor=(-.01, 1), frameon=False, borderaxespad=0)
+    save(fig, "vif")
+
+
+def forecast_plot(df):
+    """В каждой точке использован прогноз по четырём другим частям выборки."""
+    sample = df[df.m3 & df.id_w.eq(2018)]
+    pred = cv_predictions(sample, M3)
+    actual = sample.loc[pred.index, "y"]
+    errors = actual - pred
+    metrics = pd.read_csv(HERE / "results/diagnostics.csv")
+    row = metrics[(metrics.year == 2018) & (metrics.model == "M3_main")].squeeze()
+    np.testing.assert_allclose([np.sqrt((errors**2).mean()), errors.abs().mean()], [row.rmse, row.mae])
+    fig, (left, right) = plt.subplots(1, 2, figsize=(11, 3.8), layout="constrained")
+    for ax, series, color, title in [
+        (left, actual, BLUE, "Фактические расходы"),
+        (right, errors, TEAL, "Ошибка прогноза"),
+    ]:
+        ax.scatter(pred, series, s=12, color=color, alpha=.44, linewidths=0)
+        ax.set_title(title, loc="left")
+        ax.grid(color=GREY, linewidth=.6)
+        ax.set_xlabel("Прогноз логарифма расходов", labelpad=6)
+        ax.set_xticks([8, 9, 10, 11])
+        ax.set_xlim(pred.min() - .15, pred.max() + .15)
+    left.set_ylabel("Логарифм расходов")
+    right.set_ylabel("Факт минус прогноз")
+    right.yaxis.set_major_formatter(lambda v, _: number(v))
+    left.plot(left.get_xlim(), left.get_xlim(), color=INK, linewidth=1.2)
+    right.axhline(0, color=INK, lw=1.2)
+    save(fig, "forecast")
+
+
 def figures(df, fitted):
     (HERE / "figures").mkdir(exist_ok=True)
     tests = pd.read_csv(HERE.parent / "models/results/hypotheses.csv")
@@ -135,3 +187,5 @@ def figures(df, fitted):
     intervals(tests, "H1", "elasticities", (0, .66), np.arange(0, .65, .1))
     intervals(tests, "housing", "housing", (-.25, .20), [-.2, -.1, 0, .1, .2])
     residuals(fitted)
+    vif_plot()
+    forecast_plot(df)
