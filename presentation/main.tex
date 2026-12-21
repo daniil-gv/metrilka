@@ -22,7 +22,7 @@
 \setbeamertemplate{footline}{%
   \leavevmode\hbox{%
   \begin{beamercolorbox}[wd=.90\paperwidth,ht=2.7ex,dp=1.2ex,leftskip=1em]{author in head/foot}%
-    \usebeamerfont{author in head/foot}\insertsectionhead%
+    \usebeamerfont{author in head/foot}%
     \ifdefined\questions\hfill\hyperlink{qa}{К вопросам}\hspace*{1em}\fi
   \end{beamercolorbox}%
   \begin{beamercolorbox}[wd=.10\paperwidth,ht=2.7ex,dp=1.2ex,center]{date in head/foot}%
@@ -30,7 +30,7 @@
   \end{beamercolorbox}}}
 \setbeamersize{text margin left=8mm,text margin right=8mm}
 \newcommand{\chart}[2][.97]{\begin{center}\includegraphics[width=#1\linewidth]{../diagnostics/figures/#2.pdf}\end{center}}
-\newcommand{\source}[1]{\par\vfill{\scriptsize\color{navy!85!black}#1\par}\vspace{2pt}}
+\newcommand{\source}[1]{}
 \newcommand{\focus}[1]{{\color{teal}\bfseries #1}}
 \renewcommand{\arraystretch}{1.2}
 \title{Кривая Энгеля и эффект богатства}
