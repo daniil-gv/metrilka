@@ -30,9 +30,10 @@ def probability(value):
     return "$<0{,}001$" if value < .001 else decimal(value)
 
 
-def p_cell(value, digits=None):
+def p_cell(value, digits=None, reject_is_bad=False):
     label = probability(value) if digits is None else decimal(value, digits)
-    color = "fitgood" if value < .05 else "fitwarn"
+    is_good = value >= .05 if reject_is_bad else value < .05
+    color = "fitgood" if is_good else "fitwarn"
     return rf"\cellcolor{{{color}}}" + label
 
 
@@ -158,7 +159,8 @@ def assumption_table(diagnostic):
             rows.append([year, name, int(r.n), f"{int(r['rank'])}/{int(r.k)}",
                          decimal(vifs.loc[year, model], 2), decimal(r.bp_p, 4), decimal(r.reset_p),
                          int(r.high_cook)])
-            slide_rows.append([*rows[-1][:5], p_cell(r.bp_p, 4), p_cell(r.reset_p, 3), int(r.high_cook)])
+            slide_rows.append([*rows[-1][:5], p_cell(r.bp_p, 4, reject_is_bad=True),
+                               p_cell(r.reset_p, 3, reject_is_bad=True), int(r.high_cook)])
     headings = ["Год", "Модель", "$n$", "Ранг", "VIF макс.", "БП, $p$", "RESET, $p$", "Кук"]
     table("assumptions", headings, rows)
     table("slide_assumptions", headings, slide_rows)
