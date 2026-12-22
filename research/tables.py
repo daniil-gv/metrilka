@@ -30,6 +30,12 @@ def probability(value):
     return "$<0{,}001$" if value < .001 else decimal(value)
 
 
+def p_cell(value, digits=None):
+    label = probability(value) if digits is None else decimal(value, digits)
+    color = "fitgood" if value < .05 else "fitwarn"
+    return rf"\cellcolor{{{color}}}" + label
+
+
 def table(name, headings, lines, layout=None):
     layout = layout or "l" + "r" * (len(headings)-1)
     content = [r"\begin{tabular}{" + layout + "}", r"\toprule",
@@ -120,11 +126,14 @@ def slide_example(coef):
 def budget_tables():
     stats = pd.read_csv(ROOT / "diagnostics/results/budget_families.csv")
     tests = pd.read_csv(ROOT / "diagnostics/results/budget_engel.csv")
-    rows = []
+    rows, slide_rows = [], []
     for r in tests.itertuples():
         interval = "[" + decimal(r.lo_pp, 2) + r"\,;\," + decimal(r.hi_pp, 2) + "]"
         rows.append([r.year, r.area, r.n, decimal(r.estimate_pp, 2), interval, probability(r.holm4)])
+        slide_rows.append([r.year, r.area, decimal(r.estimate_pp, 2), interval, p_cell(r.holm4)])
     table("budget_engel", ["Год", "Округ", "$n$", "Разница, п.п.", r"95\% ДИ", "$p$ Холма"], rows)
+    table("slide_budget_engel", ["Год", "Округ", "Разница, п.п.", r"95\% ДИ", "$p$ Холма"],
+          slide_rows)
     rows = []
     for name, group in stats.groupby("group", sort=False):
         waves = group.set_index("id_w").loc[list(YEARS)]
@@ -138,18 +147,21 @@ def assumption_table(diagnostic):
     """Сравнение на одних строках и проверка M3 после расширения выборки."""
     vifs = pd.read_csv(ROOT / "diagnostics/results/vif.csv").groupby(["year", "model"]).vif.max()
     stats = diagnostic.set_index(["year", "model"])
-    rows = []
+    rows, slide_rows = [], []
     for year in YEARS:
         if rows:
             rows.append(None)
+            slide_rows.append(None)
         for model in [*MODELS, "M3_main"]:
             r = stats.loc[year, model]
             name = "M3 осн." if model == "M3_main" else model
             rows.append([year, name, int(r.n), f"{int(r['rank'])}/{int(r.k)}",
                          decimal(vifs.loc[year, model], 2), decimal(r.bp_p, 4), decimal(r.reset_p),
                          int(r.high_cook)])
-    table("assumptions", ["Год", "Модель", "$n$", "Ранг", "VIF макс.", "БП, $p$",
-                          "RESET, $p$", "Кук"], rows)
+            slide_rows.append([*rows[-1][:5], p_cell(r.bp_p, 4), p_cell(r.reset_p, 3), int(r.high_cook)])
+    headings = ["Год", "Модель", "$n$", "Ранг", "VIF макс.", "БП, $p$", "RESET, $p$", "Кук"]
+    table("assumptions", headings, rows)
+    table("slide_assumptions", headings, slide_rows)
 
 
 def tables():
@@ -178,10 +190,16 @@ def tables():
         for r in stats[stats.id_w == year].itertuples():
             family_rows.append([year, r.group, r.n, round(r.income_real), round(r.food_real),
                                 round(r.food_pc_real), decimal(r.share, 1)])
+    best_r2 = summary.groupby("year").adj_r2.max()
+    best_rmse = summary.groupby("year").rmse.min()
     for name in MODELS:
-        vals = summary[summary.model == name]
-        slide_rows.append([name, *[decimal(v) for v in vals.adj_r2],
-                           *[decimal(v) for v in vals.rmse], *[probability(v) for v in vals.block_p]])
+        vals = summary[summary.model == name].sort_values("year")
+        r2_cells = [(r"\cellcolor{fitgood}" if r.adj_r2 == best_r2[r.year] else "") + decimal(r.adj_r2)
+                    for r in vals.itertuples()]
+        rmse_cells = [(r"\cellcolor{fitgood}" if r.rmse == best_rmse[r.year] else "") + decimal(r.rmse)
+                      for r in vals.itertuples()]
+        p_cells = [p_cell(p) for p in vals.block_p]
+        slide_rows.append([name, *r2_cells, *rmse_cells, *p_cells])
     table("comparison", ["Год", "Модель", "$n$", r"$\bar R^2$", "RMSE", "MAE", "$F$", "$p$"], fit_rows)
     table("slide_fit", ["", r"$\bar R^2_{15}$", r"$\bar R^2_{18}$", "RMSE 15", "RMSE 18",
                         "$p$ 15", "$p$ 18"], slide_rows)
