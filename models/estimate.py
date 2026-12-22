@@ -20,7 +20,7 @@ def log_positive(series):
 
 
 def variables(data, *, expanded=False, nominal=False, monthly=False, outside=False):
-    """Фиксированные единицы и центрирование делают взаимодействия удобнее для чтения."""
+    """Денежные величины приводим к сопоставимым ценам и фиксированным единицам."""
     df = data.copy()
     scale = df.factor
     if monthly:
@@ -32,14 +32,14 @@ def variables(data, *, expanded=False, nominal=False, monthly=False, outside=Fal
     if outside:
         spending = spending + df.eating_out
     df["y"] = log_positive(spending * scale)
-    df["x"] = log_positive(income * scale / 50000)
+    df["x"] = log_positive(income * scale)
     df["ln_size"] = np.log(df.d1)
-    df["age10"] = (df.age - 45) / 10
+    df["age10"] = df.age / 10
     df["dsr"] = df.payments / income.where(income > 0)
     df["share"] = 100 * spending / income.where(income > 0)
     df["bill"] = df.housing_bill * scale / 10000
-    df["w"] = log_positive(df.wealth * scale / 2000000)
-    df["z"] = log_positive(df.home * scale / 2000000)
+    df["w"] = log_positive(df.wealth * scale)
+    df["z"] = log_positive(df.home * scale)
     df["cash100"] = df.cash * scale / 100000
     df["home100"] = df.home * scale / 100000
     df["per_capita"] = df.y - df.ln_size

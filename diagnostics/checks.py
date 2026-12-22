@@ -70,7 +70,7 @@ def sensitivity(raw, df, fitted, destination):
         ext = extended.loc[wave.index]
         more = broad.loc[main.index].dropna(subset=["y"])
         wider_owners = wave[wave.m3 & wave.housing & wave.owner.eq(1) & wave.home_ext.gt(0)].copy()
-        wider_owners["z"] = np.log(wider_owners.home_ext * wider_owners.factor / 2000000)
+        wider_owners["z"] = np.log(wider_owners.home_ext * wider_owners.factor)
         nonnegative = wave[wave.m3 & wave.housing & wave.wealth.ge(0)].copy()
         nonnegative["w"] = np.arcsinh(nonnegative.wealth * nonnegative.factor / 100000)
 
@@ -92,8 +92,15 @@ def sensitivity(raw, df, fitted, destination):
             "quadratic": fit(main, M3 + " + I(x**2) + south:I(x**2)"),
         }
         for label, model in specifications.items():
-            for effect, term in [("NW", "x"), ("South", "x + south:x"), ("gap", "south:x"),
-                                 ("debt10", "0.1 * dsr"), ("children", "children")]:
+            effects = {"NW": "x", "South": "x + south:x", "gap": "south:x",
+                       "debt10": "0.1 * dsr", "children": "children"}
+            if label == "quadratic":
+                # Сравниваем эластичности при том же доходе 50 тыс. рублей.
+                scale = 2 * np.log(50000)
+                nw = f"x + {scale} * I(x ** 2)"
+                gap = f"south:x + {scale} * south:I(x ** 2)"
+                effects.update(NW=nw, South=f"{nw} + {gap}", gap=gap)
+            for effect, term in effects.items():
                 rows.append(dict(year=year, check=label, effect=effect, **contrast(model, term)))
         curve = specifications["quadratic"]
         joint = curve.f_test("I(x ** 2) = 0, south:I(x ** 2) = 0")
@@ -102,7 +109,7 @@ def sensitivity(raw, df, fitted, destination):
             for level in (25000, 50000, 75000):
                 slope = pd.Series(0.0, index=curve.params.index)
                 for term in terms:
-                    slope[term] = 2 * np.log(level / 50000) if "I(" in term else 1
+                    slope[term] = 2 * np.log(level) if "I(" in term else 1
                 curvature.append(dict(year=year, district=area, income=level,
                                       square_p=float(joint.pvalue), **contrast(curve, slope.to_numpy())))
         for label, subsample, rhs in [

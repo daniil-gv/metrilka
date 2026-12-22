@@ -134,7 +134,8 @@ def vif_plot():
     values = data[data.model == "M3_main"].pivot(index="term", columns="year", values="vif")
     values = values.loc[values.max(axis=1).nlargest(6).index]
     labels = {"ln_size": "Размер семьи", "retired": "Только пенсионеры", "x": "Доход",
-              "age10": "Средний возраст", "C(psu)[T.Республика Коми]": "Республика Коми",
+              "age10": "Средний возраст", "south:x": "Доход × ЮФО",
+              "C(psu)[T.Республика Коми]": "Республика Коми",
               "C(psu)[T.г. Санкт-Петербург]": "Санкт-Петербург"}
     fig, ax = plt.subplots(figsize=(11, 3.8), layout="constrained")
     y = np.arange(len(values))[::-1]
@@ -142,9 +143,9 @@ def vif_plot():
         v = values[year].to_numpy()
         bars = ax.barh(y + offset, v, height=.32, color=color, label=year)
         ax.bar_label(bars, labels=[number(x, 2) for x in v], fontsize=11, padding=4)
-    ax.set_yticks(y, [labels.get(k, k) for k in values.index])
-    ax.set_xlim(0, 4)
-    ax.set_xticks(range(5))
+    ax.set_yticks(y, [labels.get(k, k.removeprefix("C(psu)[T.").removesuffix("]"))
+                      for k in values.index])
+    ax.set_xlim(0, values.max().max() * 1.17)
     ax.tick_params(axis="y", pad=10)
     ax.grid(axis="x", color=GREY)
     ax.legend(ncol=2, loc="lower left", bbox_to_anchor=(-.01, 1), frameon=False, borderaxespad=0)
